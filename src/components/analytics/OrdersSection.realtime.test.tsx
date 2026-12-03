@@ -7,11 +7,15 @@ const facts = vi.hoisted(() => ({ getOrderDailyFacts: vi.fn() }));
 const liveApi = vi.hoisted(() => ({ fetchLiveOrdersSummary: vi.fn() }));
 vi.mock('../../api/liveOrders', () => liveApi);
 vi.mock('../../api/analytics', () => api);
-vi.mock('../../api/analyticsDailyFacts', () => facts);
+vi.mock('../../api/analyticsDailyFacts', async importOriginal => ({
+  ...await importOriginal<typeof import('../../api/analyticsDailyFacts')>(),
+  ...facts,
+}));
 vi.mock('../../features/operations-analysis/api/client', () => overviewApi);
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('./OrderCharts', () => ({ OrderCharts: () => null }));
 import { OrdersSection } from './OrdersSection';
+import { DailyFactUnsupportedError } from '../../api/analyticsDailyFacts';
 
 function overview(net = 50) {
   const metric = (current: number) => ({ current, previous: null, difference: null, change_rate: null, status: 'missing_previous' });
@@ -24,6 +28,7 @@ async function flush() {
 }
 
 beforeEach(() => {
+  vi.stubEnv('VITE_ANALYTICS_DAILY_FACT_V2', 'true');
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-08-12T04:00:00Z'));
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
@@ -33,7 +38,7 @@ beforeEach(() => {
   api.listPlatformDim.mockResolvedValue([]);
   liveApi.fetchLiveOrdersSummary.mockResolvedValue({ data: { sale_order_count: 7, received_verified_paid_net: '88.1200' }, received_amount_availability: { status: 'available', basis: 'verified_received_push_events' }, freshness: {}, coverage: { status: 'partial' } });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 describe('OrdersSection realtime orders', () => {
   it('keeps missing published metrics unavailable without substituting received amounts', async () => {
@@ -83,6 +88,71 @@ describe('OrdersSection realtime orders', () => {
     await act(async () => { finish(overview(80)); });
     expect(screen.getAllByText('¥80.00').length).toBeGreaterThan(0);
     expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: false }));
+  });
+
+  it('refreshes published orders without a disabled V2 error or optional fact requests', async () => {
+    vi.stubEnv('VITE_ANALYTICS_DAILY_FACT_V2', 'false');
+    const realFacts = await vi.importActual<typeof import('../../api/analyticsDailyFacts')>('../../api/analyticsDailyFacts');
+    facts.getOrderDailyFacts.mockImplementation(realFacts.getOrderDailyFacts);
+    api.getOrders.mockResolvedValueOnce({ refresh_queued: true });
+    const show = vi.fn();
+    render(<OrdersSection show={show} canManage={false} />);
+    await flush();
+    overviewApi.fetchOperationsOverview.mockResolvedValueOnce(overview(80));
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await flush();
+
+    expect(screen.getAllByText('¥80.00').length).toBeGreaterThan(0);
+    expect(api.getOrders).toHaveBeenCalledWith('day', '2026-08-12', 'shop', true, false, true, false, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
+    expect(show).not.toHaveBeenCalledWith('daily fact V2 is disabled');
+    expect(facts.getOrderDailyFacts).not.toHaveBeenCalled();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: false }));
+    expect(facts.getOrderDailyFacts).not.toHaveBeenCalled();
+  });
+
+  it('keeps a successful published refresh quiet when the optional fact endpoint is unsupported', async () => {
+    const show = vi.fn();
+    render(<OrdersSection show={show} canManage={false} />);
+    await flush();
+    facts.getOrderDailyFacts.mockRejectedValueOnce(new DailyFactUnsupportedError());
+    overviewApi.fetchOperationsOverview.mockResolvedValueOnce(overview(80));
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await flush();
+
+    expect(screen.getAllByText('¥80.00').length).toBeGreaterThan(0);
+    expect(show).not.toHaveBeenCalledWith('daily fact endpoint is unsupported');
+  });
+
+  it('still reports a genuine optional fact failure after a manual refresh', async () => {
+    const show = vi.fn();
+    render(<OrdersSection show={show} canManage={false} />);
+    await flush();
+    facts.getOrderDailyFacts.mockRejectedValueOnce(new Error('日事实读取失败'));
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await flush();
+
+    expect(show).toHaveBeenCalledWith('日事实读取失败');
+  });
+
+  it('revokes published data when an enabled optional fact refresh loses permission', async () => {
+    render(<OrdersSection show={vi.fn()} canManage={false} />);
+    await flush();
+    facts.getOrderDailyFacts.mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }));
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await flush();
+
+    expect(screen.queryByText('实时测试店')).toBeNull();
+    expect(screen.getByText('暂无权限查看经营数据')).toBeTruthy();
+    const calls = overviewApi.fetchOperationsOverview.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(overviewApi.fetchOperationsOverview).toHaveBeenCalledTimes(calls);
   });
 
   it('pauses in the background and revalidates immediately on return', async () => {

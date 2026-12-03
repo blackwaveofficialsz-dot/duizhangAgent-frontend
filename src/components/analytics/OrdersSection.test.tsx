@@ -14,7 +14,11 @@ const pollingHook = vi.hoisted(() => ({ usePolling: vi.fn() }));
 const dailyFactsApi = vi.hoisted(() => ({ getOrderDailyFacts: vi.fn() }));
 
 vi.mock('../../api/analytics', () => analyticsApi);
-vi.mock('../../api/analyticsDailyFacts', () => dailyFactsApi);
+vi.mock('../../api/analyticsDailyFacts', async importOriginal => ({
+  ...await importOriginal<typeof import('../../api/analyticsDailyFacts')>(),
+  ...dailyFactsApi,
+  analyticsDailyFactV2Enabled: () => true,
+}));
 vi.mock('../../features/operations-analysis/api/client', () => operationsApi);
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/usePolling', () => pollingHook);

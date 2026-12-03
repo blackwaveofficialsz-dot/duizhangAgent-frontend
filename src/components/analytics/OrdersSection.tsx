@@ -4,7 +4,7 @@ import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import { createWorkflow } from '../../api/automation';
 import { getBusinessReport, getOrders, getOrdersInsight, listPlatformDim, saveOrdersInsightCandidate, type OrderRow, type OrdersExcluded } from '../../api/analytics';
-import { getOrderDailyFacts } from '../../api/analyticsDailyFacts';
+import { analyticsDailyFactV2Enabled, DailyFactUnsupportedError, getOrderDailyFacts } from '../../api/analyticsDailyFacts';
 import type { DailyFactRecord, OrderDailyFact, OrderFactTotals } from '../../api/analyticsDailyTypes';
 import {
   fetchOperationsOverview,
@@ -444,8 +444,13 @@ export function OrdersSection({ show, canManage }: { show: (m: string) => void; 
       });
   };
   useEffect(() => {
-    const controller = new AbortController();
     orderFactAbortRef.current?.abort();
+    if (!analyticsDailyFactV2Enabled()) {
+      orderFactAbortRef.current = null;
+      setOrderFacts([]);
+      return;
+    }
+    const controller = new AbortController();
     orderFactAbortRef.current = controller;
     const forceRefresh = ordersFactRefreshSeq > orderFactRefreshConsumedRef.current;
     if (forceRefresh) orderFactRefreshConsumedRef.current = ordersFactRefreshSeq;
@@ -462,7 +467,7 @@ export function OrdersSection({ show, canManage }: { show: (m: string) => void; 
         if (controller.signal.aborted) return;
         if (isPermissionError(error)) { denyAccess(); return; }
         setOrderFacts([]);
-        if (forceRefresh) show(error instanceof Error ? error.message : String(error));
+        if (forceRefresh && !(error instanceof DailyFactUnsupportedError)) show(error instanceof Error ? error.message : String(error));
       });
     return () => controller.abort();
     /* eslint-disable-next-line */
@@ -512,7 +517,7 @@ export function OrdersSection({ show, canManage }: { show: (m: string) => void; 
       }
       await Promise.all([
         load(false, false, false, signal),
-        !repairing
+        !repairing && analyticsDailyFactV2Enabled()
           ? getOrderDailyFacts<OrderDailyFact>(comparisonRange[0], comparisonRange[1], {}, { signal, forceRefresh: false })
             .then(records => {
               if (!signal.aborted && !accessRevokedRef.current) setOrderFacts(records.map(orderFactFromRecord));
