@@ -265,6 +265,7 @@ export function OrdersSection({ show, canManage }: { show: (m: string) => void; 
   const [gran, setGran] = useState('day');
   const [today, setToday] = useState(currentBeijingDate);
   const [anchor, setAnchor] = useState(() => parseYmd(currentBeijingDate()));
+  const pickerDate = useMemo(() => dayjs(anchor), [anchor]);
   const followTodayRef = useRef(true);
   const accessRevokedRef = useRef(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -693,7 +694,7 @@ export function OrdersSection({ show, canManage }: { show: (m: string) => void; 
             inputReadOnly
             needConfirm
             picker={pickerMode}
-            value={dayjs(anchor)}
+            value={pickerDate}
             format={gran === 'week' ? 'YYYY-[W]WW' : gran === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}
             className="w-[140px]"
             onOpenChange={open => { if (open) setToday(currentBeijingDate()); }}
