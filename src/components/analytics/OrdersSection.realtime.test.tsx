@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ getBusinessReport: vi.fn(), getOrders: vi.fn(), getOrdersInsight: vi.fn(), listPlatformDim: vi.fn(), saveOrdersInsightCandidate: vi.fn() }));
@@ -36,19 +36,33 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('OrdersSection realtime orders', () => {
-  it('consumes received orders while the published summary is missing', async () => {
+  it('keeps missing published metrics unavailable without substituting received amounts', async () => {
     const missing = overview();
     Object.values(missing.metrics).forEach(metric => { Object.assign(metric, { current: null }); });
     missing.sections.orders.status = 'missing'; missing.completeness.status = 'missing';
     overviewApi.fetchOperationsOverview.mockResolvedValue(missing);
     render(<OrdersSection show={vi.fn()} canManage={false} />); await flush();
-    expect(screen.getByText('¥88.1200')).toBeTruthy();
-    expect(liveApi.fetchLiveOrdersSummary).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-08-12', storeKeys: [] }));
+    expect(screen.queryByRole('region', { name: '已接收订单概览' })).toBeNull();
+    expect(screen.queryByText('¥88.1200')).toBeNull();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4);
+    expect(liveApi.fetchLiveOrdersSummary).not.toHaveBeenCalled();
   });
-  it('does not wait for a slow formal summary before showing received orders', async () => {
-    overviewApi.fetchOperationsOverview.mockReturnValue(new Promise(() => {}));
+  it('shows the original four metrics and store detail from the same published overview', async () => {
     render(<OrdersSection show={vi.fn()} canManage={false} />); await flush();
-    expect(screen.getByText('¥88.1200')).toBeTruthy();
+    const card = (label: string) => screen.getAllByText(label)
+      .find(element => element.parentElement?.classList.contains('bg-slate-50'))!.parentElement!;
+    expect(within(card('营业额')).getByText('¥60.00')).toBeTruthy();
+    expect(within(card('净实收')).getByText('¥50.00')).toBeTruthy();
+    expect(within(card('订单数')).getByText('5')).toBeTruthy();
+    expect(within(card('客单价')).getByText('¥10.00')).toBeTruthy();
+    const storeRow = screen.getAllByRole('button', { name: '实时测试店' })[0].closest('tr')!;
+    expect(within(storeRow).getByText('¥60.00')).toBeTruthy();
+    expect(within(storeRow).getByText('¥50.00')).toBeTruthy();
+    expect(within(storeRow).getByText('5')).toBeTruthy();
+    expect(within(storeRow).getByText('¥10.00')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '已接收订单概览' })).toBeNull();
+    expect(screen.queryByText('已收订单实付净额')).toBeNull();
+    expect(liveApi.fetchLiveOrdersSummary).not.toHaveBeenCalled();
   });
   it('opens today and explicitly includes current orders', async () => {
     render(<OrdersSection show={vi.fn()} canManage={false} />);
@@ -116,7 +130,7 @@ describe('OrdersSection realtime orders', () => {
     expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ dateFrom: '2026-08-13', dateTo: '2026-08-13', includeCurrent: true }) }));
   });
 
-  it('does not poll a fixed historical date', async () => {
+  it('revalidates a fixed historical date every five minutes', async () => {
     render(<OrdersSection show={vi.fn()} canManage={false} />);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: '◀' }));
@@ -124,7 +138,27 @@ describe('OrdersSection realtime orders', () => {
     expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ dateTo: '2026-08-11', includeCurrent: false }) }));
     const calls = overviewApi.fetchOperationsOverview.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(600000); });
-    expect(overviewApi.fetchOperationsOverview).toHaveBeenCalledTimes(calls);
+    expect(overviewApi.fetchOperationsOverview).toHaveBeenCalledTimes(calls + 2);
+    expect(overviewApi.fetchOperationsOverview).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ dateTo: '2026-08-11' }), refresh: false }));
+  });
+
+  it('passes the selected historical dates into a store detail', async () => {
+    render(<OrdersSection show={vi.fn()} canManage={false} />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '◀' })); await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: '实时测试店' })[0]); await flush();
+    const dates = within(screen.getByRole('dialog')).getAllByRole('textbox').map(input => (input as HTMLInputElement).value);
+    expect(dates.slice(0, 2)).toEqual(['2026-08-11', '2026-08-11']);
+  });
+
+  it('shows historical repair status and Beijing data time before the original KPI cards', async () => {
+    overviewApi.fetchOperationsOverview.mockResolvedValue({ ...overview(), freshness: {
+      mode: 'historical', provisional: true, status: 'repairing', snapshot_version: 'v1',
+      data_as_of: '2026-08-11T04:34:56Z', generated_at: '2026-08-12T12:00:00+08:00', refresh_interval_seconds: 300,
+    } });
+    render(<OrdersSection show={vi.fn()} canManage={false} />); await flush();
+    fireEvent.click(screen.getByRole('button', { name: '◀' })); await flush();
+    expect(screen.getByText(/历史数据核对中/).textContent).toContain('12:34:56');
+    expect(screen.getAllByText('¥50.00').length).toBeGreaterThan(0);
   });
 
   it('does not turn today partial coverage into a five-second repair loop', async () => {
@@ -168,7 +202,7 @@ describe('OrdersSection realtime orders', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     await flush();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
     expect(overviewApi.fetchOperationsOverview).toHaveBeenCalledTimes(3);
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(overviewApi.fetchOperationsOverview).toHaveBeenCalledTimes(3);
