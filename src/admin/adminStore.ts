@@ -12,9 +12,28 @@ import {
   type PlatformAdmin,
 } from './adminApi';
 
-export type AdminRoute = 'login' | 'dashboard' | 'users' | 'tenants' | 'task-logs' | 'usage' | 'billing';
+export type AdminRoute =
+  | 'login'
+  | 'dashboard'
+  | 'pilot-workspaces'
+  | 'pilot-feedback'
+  | 'users'
+  | 'tenants'
+  | 'task-logs'
+  | 'usage'
+  | 'billing';
 
-const KNOWN_ROUTES: AdminRoute[] = ['login', 'dashboard', 'users', 'tenants', 'task-logs', 'usage', 'billing'];
+const KNOWN_ROUTES: AdminRoute[] = [
+  'login',
+  'dashboard',
+  'pilot-workspaces',
+  'pilot-feedback',
+  'users',
+  'tenants',
+  'task-logs',
+  'usage',
+  'billing',
+];
 
 function parsePlatformHash(): AdminRoute {
   const raw = (typeof window !== 'undefined' ? window.location.hash : '').replace(/^#\/?/, '');

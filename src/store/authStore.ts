@@ -9,6 +9,7 @@ import { apiUrl } from '../api/url';
 import {
   acceptWorkspaceInvite as requestAcceptWorkspaceInvite,
   getAccountState,
+  getCurrentWorkspaceCapabilities,
   getWorkspaces,
   loginWithCode as requestCodeLogin,
   loginWithPassword as requestPasswordLogin,
@@ -21,6 +22,7 @@ import {
   type IdentifierType,
   type Role,
   type Workspace,
+  type WorkspaceCapabilities,
   type WorkspaceType,
 } from '../api/auth';
 
@@ -34,6 +36,8 @@ interface AuthState {
   workspaceType: WorkspaceType;
   activeWorkspaceId: string;
   workspaces: Workspace[];
+  capabilities: WorkspaceCapabilities | null;
+  capabilitiesLoading: boolean;
   workspaceLoading: boolean;
   switchingWorkspaceId: string | null;
   isLoggedIn: boolean;
@@ -41,14 +45,21 @@ interface AuthState {
   login: (username: string, password: string) => Promise<void>;
   loginWithPassword: (identifierType: IdentifierType, identifier: string, password: string) => Promise<void>;
   loginWithCode: (verificationToken: string) => Promise<void>;
-  register: (username: string, password: string, inviteToken: string, verificationToken?: string) => Promise<void>;
+  register: (
+    username: string,
+    password: string,
+    inviteToken: string,
+    verificationToken?: string,
+    acceptedSharingNotice?: boolean,
+  ) => Promise<void>;
   registerPersonal: (verificationToken: string) => Promise<void>;
   resetPassword: (verificationToken: string, newPassword: string) => Promise<void>;
   setInitialPassword: (newPassword: string) => Promise<void>;
-  acceptWorkspaceInvite: (inviteToken: string) => Promise<string>;
+  acceptWorkspaceInvite: (inviteToken: string, acceptedSharingNotice?: boolean) => Promise<string>;
   refreshAuth: (response: AuthResponse) => void;
   joinTenant: (tenantCode: string) => Promise<string>;
   loadWorkspaceState: () => Promise<void>;
+  loadCapabilities: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void>;
   restoreSession: () => Promise<void>;
   refreshSession: () => Promise<boolean>;
@@ -59,6 +70,7 @@ const _storedUsername = localStorage.getItem('auth_username') ?? '';
 const _storedUserId = localStorage.getItem('auth_user_id') ?? '';
 const _legacyToken = localStorage.getItem('auth_token');
 let _authGeneration = 0;
+let _capabilitiesGeneration = 0;
 
 function _persistAuth(username: string, userId: string) {
   localStorage.removeItem('auth_token');
@@ -87,6 +99,8 @@ function _loggedOutState(hydrating = false) {
     workspaceType: 'personal' as WorkspaceType,
     activeWorkspaceId: 'personal',
     workspaces: [],
+    capabilities: null,
+    capabilitiesLoading: false,
     workspaceLoading: false,
     switchingWorkspaceId: null,
     isLoggedIn: false,
@@ -125,6 +139,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   workspaceType: 'personal',
   activeWorkspaceId: 'personal',
   workspaces: [],
+  capabilities: null,
+  capabilitiesLoading: false,
   workspaceLoading: false,
   switchingWorkspaceId: null,
   isLoggedIn: !!_legacyToken,
@@ -151,9 +167,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     _commitAuth(set, response);
   },
 
-  register: async (username, password, inviteToken, verificationToken = '') => {
+  register: async (username, password, inviteToken, verificationToken = '', acceptedSharingNotice = false) => {
     const generation = ++_authGeneration;
-    const response = await registerAccount(username, password, inviteToken, verificationToken);
+    const response = await registerAccount(username, password, inviteToken, verificationToken, acceptedSharingNotice);
     if (generation !== _authGeneration) return;
     _commitAuth(set, response, username);
   },
@@ -176,10 +192,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ hasPassword: result.has_password });
   },
 
-  acceptWorkspaceInvite: async (inviteToken) => {
+  acceptWorkspaceInvite: async (inviteToken, acceptedSharingNotice = true) => {
     const token = get().token;
     if (!token) throw new Error('登录已过期，请重新登录');
-    const result = await requestAcceptWorkspaceInvite(inviteToken, token);
+    const result = await requestAcceptWorkspaceInvite(inviteToken, token, acceptedSharingNotice);
     set((state) => {
       const exists = state.workspaces.some(
         (workspace) => workspace.workspace_id === result.workspace.workspace_id,
@@ -223,6 +239,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return (data.message as string) ?? '申请已提交，等待管理员审批';
   },
 
+  loadCapabilities: async () => {
+    const { token, workspaceType } = get();
+    const capGen = ++_capabilitiesGeneration;
+    if (!token || workspaceType !== 'tenant') {
+      set({ capabilities: null, capabilitiesLoading: false });
+      return;
+    }
+    const generation = _authGeneration;
+    set({ capabilities: null, capabilitiesLoading: true });
+    try {
+      const capabilities = await getCurrentWorkspaceCapabilities(token);
+      if (generation !== _authGeneration || capGen !== _capabilitiesGeneration || get().token !== token) return;
+      set({ capabilities });
+    } catch {
+      if (generation === _authGeneration && capGen === _capabilitiesGeneration && get().token === token) {
+        set({ capabilities: null });
+      }
+    } finally {
+      if (generation === _authGeneration && capGen === _capabilitiesGeneration) {
+        set({ capabilitiesLoading: false });
+      }
+    }
+  },
+
   loadWorkspaceState: async () => {
     const token = get().token;
     if (!token) return;
@@ -245,6 +285,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         workspaces: workspaceList.items,
       });
       _persistAuth(account.username, account.user_id);
+      if (account.workspace_type === 'tenant') {
+        await get().loadCapabilities();
+      } else {
+        set({ capabilities: null, capabilitiesLoading: false });
+      }
     } finally {
       if (generation === _authGeneration) set({ workspaceLoading: false });
     }
@@ -262,6 +307,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       clearSessionState();
       _commitAuth(set, response);
       set({
+        capabilities: null,
         workspaces: state.workspaces.map((workspace) => ({
           ...workspace,
           is_active: workspace.workspace_id === response.active_workspace_id,

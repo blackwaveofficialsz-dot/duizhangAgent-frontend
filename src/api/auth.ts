@@ -4,8 +4,26 @@ import { apiUrl } from './url';
 export type IdentifierType = 'username' | 'email' | 'phone';
 export type VerificationChannel = 'email' | 'sms';
 export type VerificationPurpose = 'register' | 'personal_register' | 'login' | 'reset_password' | 'bind_contact' | 'change_contact';
-export type Role = 'admin' | 'member' | 'personal';
+export type Role = 'owner' | 'admin' | 'member' | 'personal';
 export type WorkspaceType = 'personal' | 'tenant';
+
+export interface WorkspaceUiModules {
+  chat?: { visible: boolean };
+  knowledge_base?: { visible: boolean };
+  dashboard?: { visible: boolean; reason?: string; tabs?: string[] };
+  reconcile?: { visible: boolean };
+  usage_monitor?: { visible: boolean; scope?: string };
+  member_management?: { visible: boolean };
+  pilot_feedback?: { visible: boolean };
+}
+
+export interface WorkspaceCapabilities {
+  workspace_id: string | null;
+  sub_org_id: string | null;
+  agent_name: string;
+  industry_code: string | null;
+  ui_modules: WorkspaceUiModules;
+}
 
 export interface AuthCapabilities {
   verification_enabled: boolean;
@@ -45,6 +63,11 @@ export interface Workspace {
   workspace_type: WorkspaceType;
   name: string;
   tenant_id: string | null;
+  sub_org_id?: string | null;
+  parent_workspace_id?: string | null;
+  parent_workspace_name?: string | null;
+  agent_name?: string | null;
+  industry_code?: string | null;
   role: Role;
   is_active: boolean;
 }
@@ -205,6 +228,7 @@ export function registerAccount(
   password: string,
   inviteToken: string,
   verificationToken = '',
+  acceptedSharingNotice = false,
 ): Promise<AuthResponse> {
   return authRequest<AuthResponse>('/api/v1/auth/register', {
     method: 'POST',
@@ -213,6 +237,7 @@ export function registerAccount(
       password,
       invite_token: inviteToken,
       verification_token: verificationToken,
+      accepted_sharing_notice: acceptedSharingNotice,
       client_type: 'web',
     }),
   });
@@ -240,13 +265,21 @@ export function getWorkspaces(token: string): Promise<WorkspaceList> {
   return authRequest<WorkspaceList>('/api/v1/auth/workspaces', {}, token);
 }
 
+export function getCurrentWorkspaceCapabilities(token: string): Promise<WorkspaceCapabilities> {
+  return authRequest<WorkspaceCapabilities>('/api/v1/workspaces/current/capabilities', {}, token);
+}
+
 export function acceptWorkspaceInvite(
   inviteToken: string,
   token: string,
+  acceptedSharingNotice = true,
 ): Promise<AcceptInviteResponse> {
   return authRequest<AcceptInviteResponse>('/api/v1/auth/accept-invite', {
     method: 'POST',
-    body: JSON.stringify({ invite_token: inviteToken }),
+    body: JSON.stringify({
+      invite_token: inviteToken,
+      accepted_sharing_notice: acceptedSharingNotice,
+    }),
   }, token);
 }
 

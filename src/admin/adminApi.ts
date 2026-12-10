@@ -346,3 +346,129 @@ export async function listPlatformTasks(q: {
   const res = await platformFetch(`/api/v1/platform/tasks${qs ? `?${qs}` : ''}`);
   return res.json();
 }
+
+// ── Crest Universal Workspace & Dual-Pilot Monitoring ───────────────────────
+
+export interface CreatePlatformWorkspaceBody {
+  name: string;
+  workspace_code: string;
+  industry_code: 'catering_ops' | 'luxury_resale' | 'general_office';
+  owner_user_id?: string;
+  owner_username?: string;
+  owner_phone?: string;
+  seat_pool_total: number;
+  token_balance: number;
+  quota_enforcement_mode: 'soft_alert' | 'hard_block';
+  default_sub_org_name?: string;
+  default_agent_name?: string;
+}
+
+export interface PlatformWorkspaceOverviewItem {
+  workspace_id: string;
+  workspace_name: string;
+  workspace_code: string;
+  industry_code?: string | null;
+  total_calls: number;
+  uncached_input_tokens: number;
+  cache_read_input_tokens: number;
+  cache_write_input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  total_cost_yuan: string;
+  active_members: number;
+  active_sub_orgs: number;
+  feature_breakdown?: Record<string, { calls: number; tokens: number; cost_yuan: string }>;
+}
+
+export interface PlatformWorkspaceBreakdownRow {
+  group_key: string;
+  group_label: string;
+  total_calls: number;
+  total_tokens: number;
+  total_cost_yuan: string;
+}
+
+export interface PlatformPilotFeedbackItem {
+  id: string;
+  workspace_id?: string | null;
+  workspace_name?: string | null;
+  tenant_id?: string | null;
+  user_id?: string | null;
+  username?: string | null;
+  session_id?: string | null;
+  run_id?: string | null;
+  message_id?: string | null;
+  category: 'useful' | 'useless' | 'missing_feature' | 'ux_issue' | 'bug';
+  rating?: number | null;
+  comment?: string | null;
+  created_at: string;
+}
+
+export async function createPlatformWorkspace(body: CreatePlatformWorkspaceBody): Promise<Record<string, unknown>> {
+  const res = await platformFetch('/api/v1/platform/workspaces', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+export async function getPlatformWorkspacesOverview(params: {
+  date_from?: string;
+  date_to?: string;
+} = {}): Promise<{ items: PlatformWorkspaceOverviewItem[] }> {
+  const qs = new URLSearchParams();
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await platformFetch(`/api/v1/platform/billing/workspaces/overview${query}`);
+  return res.json();
+}
+
+export async function getPlatformWorkspaceBreakdown(
+  workspaceId: string,
+  params: {
+    date_from?: string;
+    date_to?: string;
+    group_by: 'sub_org' | 'user' | 'feature' | 'model' | 'day';
+  },
+): Promise<{ workspace_id: string; group_by: string; items: PlatformWorkspaceBreakdownRow[] }> {
+  const qs = new URLSearchParams();
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  qs.set('group_by', params.group_by);
+  const res = await platformFetch(
+    `/api/v1/platform/billing/workspaces/${encodeURIComponent(workspaceId)}/breakdown?${qs.toString()}`,
+  );
+  return res.json();
+}
+
+export async function downloadPlatformWorkspaceCsv(
+  workspaceId: string,
+  params: { date_from?: string; date_to?: string } = {},
+): Promise<Blob> {
+  const qs = new URLSearchParams();
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await platformFetch(
+    `/api/v1/platform/billing/workspaces/${encodeURIComponent(workspaceId)}/export.csv${query}`,
+  );
+  return res.blob();
+}
+
+export async function listPlatformPilotFeedback(params: {
+  workspace_id?: string;
+  category?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{ items: PlatformPilotFeedbackItem[]; total: number }> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  });
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await platformFetch(`/api/v1/platform/pilot/feedback${query}`);
+  return res.json();
+}

@@ -9,6 +9,8 @@ import { AdminBillingRulesPage } from './AdminBillingRulesPage';
 import { PlatformUsersPage } from './PlatformUsersPage';
 import { PlatformTenantsPage } from './PlatformTenantsPage';
 import { PlatformTaskLogsPage } from './PlatformTaskLogsPage';
+import { PlatformPilotWorkspacesPage } from './PlatformPilotWorkspacesPage';
+import { PlatformPilotFeedbackPage } from './PlatformPilotFeedbackPage';
 import { platformAdminTheme } from './platformAdminTheme';
 
 /**
@@ -35,6 +37,8 @@ export function AdminApp() {
   ) : (
     <AdminLayout>
       {route === 'dashboard' && <AdminDashboard />}
+      {route === 'pilot-workspaces' && <PlatformPilotWorkspacesPage />}
+      {route === 'pilot-feedback' && <PlatformPilotFeedbackPage />}
       {route === 'users' && <PlatformUsersPage />}
       {route === 'tenants' && <PlatformTenantsPage />}
       {route === 'task-logs' && <PlatformTaskLogsPage />}

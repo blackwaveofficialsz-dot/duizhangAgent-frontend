@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Button, Table, type TableColumnsType } from 'antd';
 import { useUiStore } from '../../store/uiStore';
+import { useAuthStore } from '../../store/authStore';
 import { listTenants } from '../../api/admin';
 import type { AdminTenant } from '../../types';
 import { UserManagement } from './UserManagement';
 import { JoinRequestsPanel } from './JoinRequestsPanel';
+import { WorkspaceSubOrgPanel } from './WorkspaceSubOrgPanel';
+import { WorkspaceUsagePanel } from './WorkspaceUsagePanel';
 import { ConnectorsPage } from '../ConnectorsPage';
 import { AutomationMessagingPage } from './AutomationMessagingPage';
 import { TableDisplayFrame } from '../TableDisplayFrame';
 import { FloatingNotice, type FloatingNoticeState } from '../FloatingNotice';
 
-type AdminTab = 'users' | 'stats' | 'connectors' | 'automation';
+type AdminTab = 'users' | 'stats' | 'workspace' | 'usage' | 'connectors' | 'automation';
 
 export function AdminPage() {
   const { route, navigate } = useUiStore();
+  const { role } = useAuthStore();
+  const isOwner = role === 'owner';
   const [tenants, setTenants] = useState<AdminTenant[]>([]);
 
   useEffect(() => {
@@ -24,6 +29,8 @@ export function AdminPage() {
 
   const tabs: { key: AdminTab; label: string; routePath: string }[] = [
     { key: 'stats', label: '概览', routePath: 'admin' },
+    ...(isOwner ? [{ key: 'workspace' as AdminTab, label: '子组织与席位', routePath: 'admin-workspace' }] : []),
+    { key: 'usage', label: '企业用量', routePath: 'admin-usage' },
     { key: 'users', label: '用户管理', routePath: 'admin-users' },
     { key: 'connectors', label: '连接器设置', routePath: 'admin-connectors' },
     { key: 'automation', label: '自动化与消息', routePath: 'admin-automation' },
@@ -52,6 +59,8 @@ export function AdminPage() {
 
       <div className={`flex-1 overflow-y-auto ${route === 'admin-connectors' ? 'p-0' : 'p-3 md:p-6'}`}>
         {route === 'admin' && <OverviewStats tenants={tenants} />}
+        {route === 'admin-workspace' && <WorkspaceSubOrgPanel />}
+        {route === 'admin-usage' && <WorkspaceUsagePanel />}
         {route === 'admin-users' && (
           <div className="space-y-6">
             <JoinRequestsPanel />
@@ -66,6 +75,8 @@ export function AdminPage() {
 }
 
 function OverviewStats({ tenants }: { tenants: AdminTenant[] }) {
+  const { capabilities } = useAuthStore();
+  const dashboardVisible = capabilities ? (capabilities.ui_modules?.dashboard?.visible ?? false) : true;
   const safeTenants = Array.isArray(tenants) ? tenants : [];
   const totalUsers = safeTenants.reduce((s, t) => s + (t.user_count ?? 0), 0);
   const tenant = safeTenants[0];
@@ -85,9 +96,11 @@ function OverviewStats({ tenants }: { tenants: AdminTenant[] }) {
   }
 
   const cards = [
-    { label: '本租户用户数', value: totalUsers, icon: '👤' },
-    { label: '门店数', value: tenant?.store_count ?? 0, icon: '🏬' },
-    { label: '连接器配置', value: '管理', icon: '🔌' },
+    { label: '当前子组织成员数', value: totalUsers, icon: '👤' },
+    dashboardVisible
+      ? { label: '门店数', value: tenant?.store_count ?? 0, icon: '🏬' }
+      : { label: '专属 Agent', value: capabilities?.agent_name || 'Crest 助手', icon: '🤖' },
+    { label: '行业模板', value: capabilities?.industry_code || '默认配置', icon: '🧩' },
   ];
   const columns: TableColumnsType<AdminTenant> = [
     { title: '品牌', dataIndex: 'brand_name' },

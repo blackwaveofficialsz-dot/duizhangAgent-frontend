@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { Button, notification } from 'antd';
+import type { Role } from '../api/auth';
 import { useChatStore } from '../store/chatStore';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
@@ -142,7 +143,9 @@ function UserMenu() {
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <span className="truncate">{workspace.name}</span>
+                <span className="truncate">
+                  {workspace.agent_name ? `${workspace.name} · ${workspace.agent_name}` : workspace.name}
+                </span>
                 {workspace.workspace_id === activeWorkspaceId && <span className="ml-auto text-[10px]">当前</span>}
               </Button>
             ))}
@@ -159,7 +162,7 @@ function UserMenu() {
             个人设置
           </Button>
 
-          {workspaceType === 'tenant' && role === 'admin' && (
+          {workspaceType === 'tenant' && (role === 'owner' || role === 'admin') && (
             <Button
               onClick={() => handleNav('admin')}
               className="h-auto w-full flex items-center gap-2.5 border-0 px-3 py-2.5 text-sm text-slate-600 shadow-none hover:bg-slate-50 transition-colors cursor-pointer"
@@ -192,9 +195,12 @@ function UserMenu() {
 export function Sidebar() {
   const { sessions, activeSessionId, setActiveSession, resetToNewSession, deleteSession } = useChatStore();
   const { navigate, route, sidebarCollapsed, toggleSidebarCollapsed } = useUiStore();
-  const { role, username, workspaceType } = useAuthStore();
-  const isAdmin = role === 'admin';
+  const { role, username, workspaceType, capabilities } = useAuthStore();
+  const isOrgManager = role === 'owner' || role === 'admin';
   const isTenantWorkspace = workspaceType === 'tenant';
+  const dashboardVisible = capabilities?.ui_modules?.dashboard?.visible === true;
+  const kbVisible = capabilities ? (capabilities.ui_modules?.knowledge_base?.visible ?? isOrgManager) : isOrgManager;
+  const workspaceDisplayName = capabilities?.agent_name || 'Crest 工作空间';
   const collapsedChatRef = useRef<HTMLDivElement>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -262,7 +268,7 @@ export function Sidebar() {
       {sidebarCollapsed ? (
         <>
           <div className="p-2 border-b border-slate-200 flex flex-col items-center gap-2">
-            <div className="w-10 h-10 rounded-2xl bg-blue-500 flex items-center justify-center flex-shrink-0" title="对账 Agent">
+            <div className="w-10 h-10 rounded-2xl bg-blue-500 flex items-center justify-center flex-shrink-0" title={workspaceDisplayName}>
               <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 11h.01M12 11h.01M15 11h.01M4 19h16a2 2 0 002-2V7a2 2 0 00-2-2H4a2 2 0 00-2 2v10a2 2 0 002 2z" />
               </svg>
@@ -361,12 +367,12 @@ export function Sidebar() {
             {isTenantWorkspace && <SidebarIconButton label="任务" active={isTasks} onClick={() => navigate('tasks')}>
               {taskIcon}
             </SidebarIconButton>}
-            {isTenantWorkspace && isAdmin && (
+            {isTenantWorkspace && (kbVisible || isOrgManager) && (
               <SidebarIconButton label="知识库" active={isKb} onClick={() => navigate('kb')}>
                 {kbIcon}
               </SidebarIconButton>
             )}
-            {isTenantWorkspace && <SidebarIconButton label="经营分析" active={isAnalytics} onClick={() => navigate('analytics')}>
+            {isTenantWorkspace && dashboardVisible && <SidebarIconButton label="数据看板" active={isAnalytics} onClick={() => navigate('analytics')}>
               <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18M9 17V9m4 8V5m4 12v-6" />
               </svg>
@@ -396,7 +402,7 @@ export function Sidebar() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 11h.01M12 11h.01M15 11h.01M4 19h16a2 2 0 002-2V7a2 2 0 00-2-2H4a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
           </div>
-          <span className="flex-1 text-sm font-semibold text-slate-800 tracking-tight">对账 Agent</span>
+          <span className="flex-1 truncate text-sm font-semibold text-slate-800 tracking-tight" title={workspaceDisplayName}>{workspaceDisplayName}</span>
           <Button
             htmlType="button"
             onClick={toggleSidebarCollapsed}
@@ -444,7 +450,7 @@ export function Sidebar() {
                 </span>
                 <span>任务</span>
               </Button>}
-              {isTenantWorkspace && isAdmin && (
+              {isTenantWorkspace && (kbVisible || isOrgManager) && (
                 <Button
                   onClick={() => navigate('kb')}
                   className={`group flex h-11 w-full box-border items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-xs font-medium leading-none shadow-none transition-colors cursor-pointer ${
@@ -459,7 +465,7 @@ export function Sidebar() {
                   <span>知识库</span>
                 </Button>
               )}
-              {isTenantWorkspace && <Button
+              {isTenantWorkspace && dashboardVisible && <Button
                 onClick={() => navigate('analytics')}
                 className={`group flex h-11 w-full box-border items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-xs font-medium leading-none shadow-none transition-colors cursor-pointer ${
                   isAnalytics ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:bg-white/70 hover:text-slate-700'
@@ -470,7 +476,7 @@ export function Sidebar() {
                 }`}>
                   {analyticsIcon}
                 </span>
-                <span>经营分析</span>
+                <span>数据看板</span>
               </Button>}
             </div>
           </div>
@@ -579,7 +585,8 @@ export function Sidebar() {
   );
 }
 
-function workspaceRoleLabel(role: 'admin' | 'member' | 'personal'): string {
+function workspaceRoleLabel(role: Role): string {
+  if (role === 'owner') return '企业主账号';
   if (role === 'admin') return '管理员';
   if (role === 'member') return '成员';
   return '个人空间';

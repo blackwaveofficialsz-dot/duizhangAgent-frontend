@@ -1,8 +1,10 @@
 import {
   ApartmentOutlined,
   BarChartOutlined,
+  CommentOutlined,
   CreditCardOutlined,
   DesktopOutlined,
+  FundOutlined,
   LogoutOutlined,
   TeamOutlined,
   UnorderedListOutlined,
@@ -13,6 +15,8 @@ import { useAdminStore, type AdminRoute } from './adminStore';
 
 const routeLabels: Record<Exclude<AdminRoute, 'login'>, string> = {
   dashboard: '系统总览',
+  'pilot-workspaces': '双试点企业与用量',
+  'pilot-feedback': '试点反馈汇总',
   tenants: '租户管理',
   users: '用户管理',
   'task-logs': '任务日志',
@@ -24,7 +28,11 @@ const menuItems: MenuProps['items'] = [
   {
     type: 'group',
     label: '工作台',
-    children: [{ key: 'dashboard', icon: <span aria-hidden="true"><DesktopOutlined /></span>, label: '系统总览' }],
+    children: [
+      { key: 'dashboard', icon: <span aria-hidden="true"><DesktopOutlined /></span>, label: '系统总览' },
+      { key: 'pilot-workspaces', icon: <span aria-hidden="true"><FundOutlined /></span>, label: '双试点企业与用量' },
+      { key: 'pilot-feedback', icon: <span aria-hidden="true"><CommentOutlined /></span>, label: '试点反馈汇总' },
+    ],
   },
   {
     type: 'group',
@@ -66,7 +74,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-600 text-sm font-semibold text-white">运</div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-slate-900">平台运维</div>
-            <div className="truncate text-xs text-slate-500">餐饮 Agent</div>
+            <div className="truncate text-xs text-slate-500">Crest 工作空间</div>
           </div>
         </div>
         <nav aria-label="平台管理导航" className="h-[calc(100%-56px)] overflow-y-auto py-3">

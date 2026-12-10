@@ -228,9 +228,10 @@ describe('LoginPage', () => {
     fireEvent.change(screen.getByPlaceholderText('再次输入密码'), { target: { value: 'abc1234' } });
     expect(screen.getByText('密码强度：一般')).toBeTruthy();
     expect(screen.getByText('大于 6 位，最多 16 位')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: '注册并加入租户' }));
 
-    await waitFor(() => expect(authMocks.register).toHaveBeenCalledWith('newuser', 'abc1234', 'invite-token', ''));
+    await waitFor(() => expect(authMocks.register).toHaveBeenCalledWith('newuser', 'abc1234', 'invite-token', '', true));
   });
 
   it('checks the phone before personal registration and signs in after verification', async () => {

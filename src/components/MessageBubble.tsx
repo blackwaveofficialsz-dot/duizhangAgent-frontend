@@ -7,6 +7,7 @@ import type { Message } from '../types';
 import { apiFetch, apiUrl } from '../api/client';
 import { createKbEntry } from '../api/kb';
 import { TableDisplayFrame } from './TableDisplayFrame';
+import { PilotFeedbackBar } from './PilotFeedbackBar';
 import { FloatingNotice, type FloatingNoticeState } from './FloatingNotice';
 import { formatBeijingTime } from '../utils/time';
 import { AgentActivitySummary } from './AgentActivitySummary';
@@ -600,6 +601,13 @@ export function MessageBubble({ message, sessionId, hideStructuredContent = fals
               </svg>
               删除
             </button>}
+            {!isUser && (
+              <PilotFeedbackBar
+                sessionId={sessionId}
+                runId={message.agui?.runId ?? null}
+                messageId={message.id}
+              />
+            )}
           </div>
         )}
       </div>

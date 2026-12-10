@@ -240,7 +240,7 @@ describe('auth api', () => {
       expect.stringContaining('/api/v1/auth/accept-invite'),
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ invite_token: 'Ab12Mixed' }),
+        body: JSON.stringify({ invite_token: 'Ab12Mixed', accepted_sharing_notice: true }),
       }),
     );
     expect(new Headers(fetchMock.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer access-token');

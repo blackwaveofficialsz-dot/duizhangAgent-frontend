@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, ConfigProvider, Input, Tabs, notification } from 'antd';
+import { Button, Checkbox, ConfigProvider, Input, Tabs, notification } from 'antd';
 
 import {
   getAuthCapabilities,
@@ -29,13 +29,26 @@ const unavailableCapabilities: AuthCapabilities = {
 export function LoginPage() {
   const { loginWithPassword, loginWithCode, register, registerPersonal, resetPassword } = useAuthStore();
   const [capabilities, setCapabilities] = useState(unavailableCapabilities);
-  const [mode, setMode] = useState<PageMode>('login');
+  const [mode, setMode] = useState<PageMode>(() => {
+    if (typeof window === 'undefined') return 'login';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('invite_token') || params.get('invite')) ? 'register' : 'login';
+  });
   const [loginTab, setLoginTab] = useState<'password' | 'code'>('password');
-  const [registerMode, setRegisterMode] = useState<RegisterMode>('personal');
+  const [registerMode, setRegisterMode] = useState<RegisterMode>(() => {
+    if (typeof window === 'undefined') return 'personal';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('invite_token') || params.get('invite')) ? 'invite' : 'personal';
+  });
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [inviteToken, setInviteToken] = useState('');
+  const [inviteToken, setInviteToken] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('invite_token') ?? params.get('invite'))?.trim() ?? '';
+  });
+  const [acceptedSharingNotice, setAcceptedSharingNotice] = useState(false);
   const [channel, setChannel] = useState<VerificationChannel>('email');
   const [target, setTarget] = useState('');
   const [verificationToken, setVerificationToken] = useState('');
@@ -68,6 +81,7 @@ export function LoginPage() {
     setPassword('');
     setConfirmPassword('');
     setInviteToken('');
+    setAcceptedSharingNotice(false);
     setChannel('email');
     setTarget('');
     setVerificationToken('');
@@ -151,9 +165,28 @@ export function LoginPage() {
       notice.warning({ title: '请先完成联系方式验证', duration: 5, closable: true });
       return;
     }
+    if (!acceptedSharingNotice) {
+      notice.warning({
+        title: '请先阅读并勾选《组织信息共享告知》',
+        duration: 5,
+        closable: true,
+      });
+      return;
+    }
     setLoading(true);
     try {
-      await register(identifier.trim(), password, inviteToken.trim(), verificationToken);
+      await register(identifier.trim(), password, inviteToken.trim(), verificationToken, true);
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        let changed = false;
+        for (const key of ['invite_token', 'invite']) {
+          if (url.searchParams.has(key)) {
+            url.searchParams.delete(key);
+            changed = true;
+          }
+        }
+        if (changed) window.history.replaceState({}, '', url.toString());
+      }
     } catch (error) {
       showError(error, '注册失败');
     } finally {
@@ -270,10 +303,10 @@ export function LoginPage() {
         <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
-            <span className="text-base font-semibold">账</span>
+            <span className="text-base font-semibold">C</span>
           </div>
-          <h1 className="text-xl font-semibold text-slate-900">对账 Agent</h1>
-          <p className="mt-1 text-sm text-slate-500">智能财务对账助手</p>
+          <h1 className="text-xl font-semibold text-slate-900">Crest 工作空间</h1>
+          <p className="mt-1 text-sm text-slate-500">企业级 AI Agent 协作工作空间</p>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
@@ -315,7 +348,7 @@ export function LoginPage() {
                     label: '手机号注册',
                     children: (
                       <form onSubmit={handlePersonalRegister} className="space-y-4 pt-1">
-                        <p className="text-xs leading-5 text-slate-500">验证手机号后直接进入餐饮经营基础聊天，密码可稍后设置。</p>
+                        <p className="text-xs leading-5 text-slate-500">验证手机号后直接进入 Crest 个人工作空间，密码可稍后设置。</p>
                         <VerificationFields
                           channel="sms"
                           target={target}
@@ -385,6 +418,14 @@ export function LoginPage() {
                   onVerified={setVerificationToken}
                 />
                         )}
+                        <Checkbox
+                          checked={acceptedSharingNotice}
+                          onChange={(event) => setAcceptedSharingNotice(event.target.checked)}
+                        >
+                          <span className="text-xs text-slate-600">
+                            我已知晓并同意《组织信息共享告知》：组织内信息为共享信息，获授权成员可以查看
+                          </span>
+                        </Checkbox>
                         <Button type="primary" htmlType="submit" block loading={loading}>注册并加入租户</Button>
                       </form>
                     ),

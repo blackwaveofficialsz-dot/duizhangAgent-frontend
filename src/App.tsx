@@ -6,6 +6,7 @@ import { useAgentChat } from './hooks/useAgentChat';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { ApprovalModal } from './components/ApprovalModal';
+import { InviteAcceptModal } from './components/InviteAcceptModal';
 import { LoginPage } from './components/LoginPage';
 import { KnowledgeBasePage } from './components/KnowledgeBasePage';
 import { TasksPage } from './components/TasksPage';
@@ -60,10 +61,22 @@ function TenantApp() {
     hydrating,
     workspaceType,
     activeWorkspaceId,
+    capabilities,
     restoreSession,
     loadWorkspaceState,
   } = useAuthStore();
   const { route, navigate } = useUiStore();
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (hydrating || !isLoggedIn || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const code = (params.get('invite_token') ?? params.get('invite'))?.trim();
+    if (code) setPendingInviteCode(code);
+  }, [hydrating, isLoggedIn]);
+  const isOrgManager = role === 'owner' || role === 'admin';
+  const dashboardVisible = capabilities?.ui_modules?.dashboard?.visible === true;
+  const kbVisible = capabilities ? (capabilities.ui_modules?.knowledge_base?.visible ?? isOrgManager) : isOrgManager;
 
   useEffect(() => {
     void restoreSession();
@@ -86,8 +99,12 @@ function TenantApp() {
   useEffect(() => {
     if (workspaceType === 'personal' && route !== 'chat' && !route.startsWith('profile')) {
       navigate('chat');
+      return;
     }
-  }, [navigate, route, workspaceType]);
+    if (workspaceType === 'tenant' && !dashboardVisible && route === 'analytics') {
+      navigate('chat');
+    }
+  }, [dashboardVisible, navigate, route, workspaceType]);
 
   if (hydrating) {
     return <div className="h-dvh bg-slate-50" />;
@@ -98,7 +115,7 @@ function TenantApp() {
   }
 
   const isPersonal = workspaceType === 'personal';
-  const isAdmin = !isPersonal && route.startsWith('admin');
+  const isAdmin = !isPersonal && route.startsWith('admin') && isOrgManager;
   const isProfile = route.startsWith('profile');
   const page = isProfile ? (
     <ProfileSettings />
@@ -108,11 +125,11 @@ function TenantApp() {
     <AdminPage />
   ) : route === 'tasks' ? (
     <TasksPage />
-  ) : route === 'kb' && role === 'admin' ? (
+  ) : route === 'kb' && (kbVisible || isOrgManager) ? (
     <KnowledgeBasePage />
   ) : route === 'connectors' ? (
     <ConnectorsPage />
-  ) : route === 'analytics' ? (
+  ) : route === 'analytics' && dashboardVisible ? (
     <AnalyticsPage />
   ) : (
     <ChatWindow />
@@ -130,6 +147,26 @@ function TenantApp() {
           onCancel={() => setPendingApproval(null)}
         />
       )}
+
+      <InviteAcceptModal
+        inviteCode={pendingInviteCode}
+        onClose={() => {
+          setPendingInviteCode(null);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            let changed = false;
+            for (const key of ['invite_token', 'invite']) {
+              if (url.searchParams.has(key)) {
+                url.searchParams.delete(key);
+                changed = true;
+              }
+            }
+            if (changed) {
+              window.history.replaceState({}, '', url.toString());
+            }
+          }
+        }}
+      />
     </div>
   );
 }

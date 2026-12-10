@@ -123,13 +123,17 @@ describe('ProfileSettings contacts', () => {
     expect(mocks.logout).toHaveBeenCalled();
   });
 
-  it('joins a new workspace with a case-sensitive email invitation code', async () => {
+  it('joins a new workspace with a case-sensitive email invitation code after accepting sharing notice', async () => {
     render(<ProfileSettings />);
 
     fireEvent.change(screen.getByLabelText('邀请码'), { target: { value: 'Ab12Mixed' } });
     fireEvent.click(screen.getByRole('button', { name: '加入新工作空间' }));
+    expect(mocks.acceptWorkspaceInvite).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(mocks.acceptWorkspaceInvite).toHaveBeenCalledWith('Ab12Mixed'));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: '加入新工作空间' }));
+
+    await waitFor(() => expect(mocks.acceptWorkspaceInvite).toHaveBeenCalledWith('Ab12Mixed', true));
     expect(screen.getByLabelText('邀请码').getAttribute('value')).toBe('');
   });
 });

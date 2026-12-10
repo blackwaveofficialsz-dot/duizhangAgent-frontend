@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Button, Input, Modal, Tag, notification } from 'antd';
+import { Button, Checkbox, Input, Modal, Tag, notification } from 'antd';
 
 import {
   getAuthCapabilities,
   getContactStatus,
   updateContact,
   type ContactStatus,
+  type Role,
   type VerificationChannel,
 } from '../api/auth';
 import { apiFetch } from '../api/client';
@@ -38,6 +39,7 @@ export function ProfileSettings() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [tenantCode, setTenantCode] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [acceptedSharingNotice, setAcceptedSharingNotice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tenantLoading, setTenantLoading] = useState(false);
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -152,15 +154,24 @@ export function ProfileSettings() {
       notification.warning({ title: '请输入邀请码', duration: 5, closable: true });
       return;
     }
+    if (!acceptedSharingNotice) {
+      notification.warning({
+        title: '请先阅读并勾选《组织信息共享告知》',
+        duration: 5,
+        closable: true,
+      });
+      return;
+    }
     setInviteLoading(true);
     try {
-      const message = await acceptWorkspaceInvite(code);
+      const message = await acceptWorkspaceInvite(code, true);
       notification.success({
         title: message || '已加入新工作空间',
         duration: 5,
         closable: true,
       });
       setInviteCode('');
+      setAcceptedSharingNotice(false);
     } catch (error) {
       notification.error({
         title: error instanceof Error ? error.message : '加入工作空间失败',
@@ -259,26 +270,36 @@ export function ProfileSettings() {
         <section className="rounded-lg border border-slate-200 bg-white p-4 md:p-6">
           <h2 className="mb-2 text-base font-semibold text-slate-800">加入新工作空间</h2>
           <p className="mb-4 text-sm text-slate-500">输入邮件中的邀请码，成功后可在工作空间列表中切换。</p>
-          <form onSubmit={handleAcceptInvite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label htmlFor="workspace-invite-code" className="block flex-1 text-sm text-slate-500">
-              邀请码
-              <Input
-                id="workspace-invite-code"
-                aria-label="邀请码"
-                value={inviteCode}
-                onChange={(event) => setInviteCode(event.target.value)}
-                placeholder="输入邮件中的邀请码"
-                className={inputClass}
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <span className="mt-1 block text-xs text-slate-400">邀请码区分大小写，且只能使用一次。</span>
-            </label>
-            <Button type="primary" htmlType="submit" loading={inviteLoading} className="sm:w-auto">
-              加入新工作空间
-            </Button>
+          <form onSubmit={handleAcceptInvite} className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <label htmlFor="workspace-invite-code" className="block flex-1 text-sm text-slate-500">
+                邀请码
+                <Input
+                  id="workspace-invite-code"
+                  aria-label="邀请码"
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value)}
+                  placeholder="输入管理员生成的邀请码"
+                  className={inputClass}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-slate-400">邀请码区分大小写，加入后即可在工作空间列表中切换。</span>
+              </label>
+              <Button type="primary" htmlType="submit" loading={inviteLoading} className="sm:w-auto">
+                加入新工作空间
+              </Button>
+            </div>
+            <Checkbox
+              checked={acceptedSharingNotice}
+              onChange={(event) => setAcceptedSharingNotice(event.target.checked)}
+            >
+              <span className="text-xs text-slate-600">
+                我已知晓并同意《组织信息共享告知》：组织内信息为共享信息，获授权成员可以查看
+              </span>
+            </Checkbox>
           </form>
         </section>
 
@@ -394,7 +415,8 @@ export function ProfileSettings() {
   );
 }
 
-function workspaceRoleLabel(role: 'admin' | 'member' | 'personal'): string {
+function workspaceRoleLabel(role: Role): string {
+  if (role === 'owner') return '企业主账号';
   if (role === 'admin') return '管理员';
   if (role === 'member') return '成员';
   return '个人空间';

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { NavBar, Popup, SafeArea, TabBar, Toast } from 'antd-mobile';
+import type { Role } from '../../api/auth';
 import { useAuthStore } from '../../store/authStore';
 import { type AppRoute, useUiStore } from '../../store/uiStore';
 
@@ -23,6 +24,8 @@ const routeTitles: Record<AppRoute, string> = {
   profile: '个人中心',
   'profile.settings': '个人设置',
   admin: '管理后台',
+  'admin-workspace': '子组织与席位',
+  'admin-usage': '企业用量',
   'admin-users': '用户管理',
   'admin-connectors': '连接器后台',
   'admin-automation': '自动化与消息',
@@ -130,14 +133,17 @@ export function MobileLayout({ children }: { children: ReactNode }) {
     workspaceType,
     activeWorkspaceId,
     workspaces,
+    capabilities,
     switchingWorkspaceId,
     switchWorkspace,
     logout,
   } = useAuthStore();
   const [moreOpen, setMoreOpen] = useState(false);
-  const isAdmin = role === 'admin';
+  const isAdmin = role === 'owner' || role === 'admin';
   const isTenantWorkspace = workspaceType === 'tenant';
-  const activeKey = activeMobileTab(route, isAdmin);
+  const dashboardVisible = capabilities?.ui_modules?.dashboard?.visible === true;
+  const kbVisible = capabilities ? (capabilities.ui_modules?.knowledge_base?.visible ?? isAdmin) : isAdmin;
+  const activeKey = activeMobileTab(route, kbVisible || isAdmin);
 
   function go(nextRoute: AppRoute) {
     setMoreOpen(false);
@@ -205,8 +211,8 @@ export function MobileLayout({ children }: { children: ReactNode }) {
         <TabBar activeKey={activeKey} onChange={onTabChange} safeArea={false}>
           <TabBar.Item key="chat" title="对话" icon={active => mobileTabIcon('chat', active)} />
           {isTenantWorkspace && <TabBar.Item key="tasks" title="任务" icon={active => mobileTabIcon('tasks', active)} />}
-          {isTenantWorkspace && isAdmin && <TabBar.Item key="kb" title="知识库" icon={active => mobileTabIcon('kb', active)} />}
-          {isTenantWorkspace && <TabBar.Item key="analytics" title="经营旧版" icon={active => mobileTabIcon('analytics', active)} />}
+          {isTenantWorkspace && (kbVisible || isAdmin) && <TabBar.Item key="kb" title="知识库" icon={active => mobileTabIcon('kb', active)} />}
+          {isTenantWorkspace && dashboardVisible && <TabBar.Item key="analytics" title="数据看板" icon={active => mobileTabIcon('analytics', active)} />}
           <TabBar.Item key="more" title="更多" icon={active => mobileTabIcon('more', active || activeKey === 'more')} />
         </TabBar>
         <SafeArea position="bottom" />
@@ -281,7 +287,8 @@ export function MobileLayout({ children }: { children: ReactNode }) {
   );
 }
 
-function workspaceRoleLabel(role: 'admin' | 'member' | 'personal'): string {
+function workspaceRoleLabel(role: Role): string {
+  if (role === 'owner') return '企业主账号';
   if (role === 'admin') return '管理员';
   if (role === 'member') return '成员';
   return '个人空间';

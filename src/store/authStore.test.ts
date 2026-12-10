@@ -245,7 +245,7 @@ describe('authStore new authentication actions', () => {
 
     const message = await useAuthStore.getState().acceptWorkspaceInvite('Ab12Mixed');
 
-    expect(apiMocks.acceptWorkspaceInvite).toHaveBeenCalledWith('Ab12Mixed', 'personal-token');
+    expect(apiMocks.acceptWorkspaceInvite).toHaveBeenCalledWith('Ab12Mixed', 'personal-token', true);
     expect(message).toBe('已加入租户 B，可在工作空间列表中切换');
     expect(useAuthStore.getState()).toMatchObject({
       activeWorkspaceId: 'personal',
