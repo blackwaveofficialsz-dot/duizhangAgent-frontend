@@ -8,12 +8,13 @@ import { UserManagement } from './UserManagement';
 import { JoinRequestsPanel } from './JoinRequestsPanel';
 import { WorkspaceSubOrgPanel } from './WorkspaceSubOrgPanel';
 import { WorkspaceUsagePanel } from './WorkspaceUsagePanel';
+import { WorkspaceCrossOrgAuditPanel } from './WorkspaceCrossOrgAuditPanel';
 import { ConnectorsPage } from '../ConnectorsPage';
 import { AutomationMessagingPage } from './AutomationMessagingPage';
 import { TableDisplayFrame } from '../TableDisplayFrame';
 import { FloatingNotice, type FloatingNoticeState } from '../FloatingNotice';
 
-type AdminTab = 'users' | 'stats' | 'workspace' | 'usage' | 'connectors' | 'automation';
+type AdminTab = 'users' | 'stats' | 'workspace' | 'usage' | 'audit' | 'connectors' | 'automation';
 
 export function AdminPage() {
   const { route, navigate } = useUiStore();
@@ -31,6 +32,7 @@ export function AdminPage() {
     { key: 'stats', label: '概览', routePath: 'admin' },
     ...(isOwner ? [{ key: 'workspace' as AdminTab, label: '子组织与席位', routePath: 'admin-workspace' }] : []),
     { key: 'usage', label: '企业用量', routePath: 'admin-usage' },
+    ...(isOwner ? [{ key: 'audit' as AdminTab, label: '跨组织与审计', routePath: 'admin-audit' }] : []),
     { key: 'users', label: '用户管理', routePath: 'admin-users' },
     { key: 'connectors', label: '连接器设置', routePath: 'admin-connectors' },
     { key: 'automation', label: '自动化与消息', routePath: 'admin-automation' },
@@ -59,8 +61,9 @@ export function AdminPage() {
 
       <div className={`flex-1 overflow-y-auto ${route === 'admin-connectors' ? 'p-0' : 'p-3 md:p-6'}`}>
         {route === 'admin' && <OverviewStats tenants={tenants} />}
-        {route === 'admin-workspace' && <WorkspaceSubOrgPanel />}
+        {route === 'admin-workspace' && isOwner && <WorkspaceSubOrgPanel />}
         {route === 'admin-usage' && <WorkspaceUsagePanel />}
+        {route === 'admin-audit' && isOwner && <WorkspaceCrossOrgAuditPanel />}
         {route === 'admin-users' && (
           <div className="space-y-6">
             <JoinRequestsPanel />

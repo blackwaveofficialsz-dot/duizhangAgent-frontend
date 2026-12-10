@@ -33,6 +33,38 @@ export interface AuthCapabilities {
   register_verification_required: boolean;
   code_login_reveal_unknown_contact: boolean;
   personal_registration_enabled: boolean;
+  wechat_oauth_enabled?: boolean;
+}
+
+export interface AuthPreferences {
+  allow_global_memory_in_org: boolean;
+}
+
+export interface WechatQrSessionResponse {
+  state_nonce: string;
+  app_id: string;
+  redirect_uri: string;
+  authorize_url: string;
+  workspace_name?: string | null;
+  sub_org_name?: string | null;
+  expires_in: number;
+}
+
+export interface WechatCallbackResponse {
+  bind_required: boolean;
+  pending_bind_token?: string | null;
+  nickname?: string | null;
+  avatar_url?: string | null;
+  has_invitation?: boolean;
+  invite_token?: string | null;
+  token?: string;
+  username?: string;
+  user_id?: string;
+  tenant_id?: string | null;
+  role?: Role;
+  has_password?: boolean;
+  workspace_type?: WorkspaceType;
+  active_workspace_id?: string;
 }
 
 export interface AuthResponse {
@@ -56,6 +88,7 @@ export interface AccountState {
   active_workspace_available: boolean;
   tenant_id: string | null;
   role: Role | null;
+  allow_global_memory_in_org?: boolean;
 }
 
 export interface Workspace {
@@ -338,4 +371,46 @@ export function updateContact(
     method: 'POST',
     body: JSON.stringify({ password, verification_token: verificationToken }),
   }, token);
+}
+
+export function updateAuthPreferences(
+  payload: Partial<AuthPreferences>,
+  token: string,
+): Promise<AuthPreferences> {
+  return authRequest<AuthPreferences>('/api/v1/auth/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  }, token);
+}
+
+export function createWechatQrSession(payload: {
+  invite_token?: string;
+  redirect_uri?: string;
+}): Promise<WechatQrSessionResponse> {
+  return authRequest<WechatQrSessionResponse>('/api/v1/auth/wechat/qr-session', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function submitWechatCallback(payload: {
+  code: string;
+  state_nonce: string;
+  client_type?: 'web' | 'mobile';
+}): Promise<WechatCallbackResponse> {
+  return authRequest<WechatCallbackResponse>('/api/v1/auth/wechat/callback', {
+    method: 'POST',
+    body: JSON.stringify({ client_type: 'web', ...payload }),
+  });
+}
+
+export function bindWechatContact(payload: {
+  pending_bind_token: string;
+  verification_token: string;
+  client_type?: 'web' | 'mobile';
+}): Promise<AuthResponse & { invite_token?: string | null }> {
+  return authRequest<AuthResponse & { invite_token?: string | null }>('/api/v1/auth/contact/bind-wechat', {
+    method: 'POST',
+    body: JSON.stringify({ client_type: 'web', ...payload }),
+  });
 }

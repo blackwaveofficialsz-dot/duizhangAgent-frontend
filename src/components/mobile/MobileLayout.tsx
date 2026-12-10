@@ -26,6 +26,7 @@ const routeTitles: Record<AppRoute, string> = {
   admin: '管理后台',
   'admin-workspace': '子组织与席位',
   'admin-usage': '企业用量',
+  'admin-audit': '跨组织与审计',
   'admin-users': '用户管理',
   'admin-connectors': '连接器后台',
   'admin-automation': '自动化与消息',

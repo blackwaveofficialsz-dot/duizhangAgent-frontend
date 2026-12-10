@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react';
 import { Button, Checkbox, ConfigProvider, Input, Tabs, notification } from 'antd';
 
 import {
+  bindWechatContact,
+  createWechatQrSession,
   getAuthCapabilities,
   getPhoneStatus,
+  submitWechatCallback,
   type AuthCapabilities,
+  type AuthResponse,
   type IdentifierType,
   type VerificationChannel,
 } from '../api/auth';
@@ -13,7 +17,7 @@ import { PasswordStrengthHint } from './auth/PasswordStrengthHint';
 import { isPasswordLengthValid } from './auth/passwordPolicy';
 import { VerificationFields } from './auth/VerificationFields';
 
-type PageMode = 'login' | 'register' | 'reset';
+type PageMode = 'login' | 'register' | 'reset' | 'wechat_bind';
 type RegisterMode = 'personal' | 'invite';
 
 const unavailableCapabilities: AuthCapabilities = {
@@ -27,7 +31,7 @@ const unavailableCapabilities: AuthCapabilities = {
 };
 
 export function LoginPage() {
-  const { loginWithPassword, loginWithCode, register, registerPersonal, resetPassword } = useAuthStore();
+  const { loginWithPassword, loginWithCode, register, registerPersonal, resetPassword, refreshAuth } = useAuthStore();
   const [capabilities, setCapabilities] = useState(unavailableCapabilities);
   const [mode, setMode] = useState<PageMode>(() => {
     if (typeof window === 'undefined') return 'login';
@@ -53,6 +57,10 @@ export function LoginPage() {
   const [target, setTarget] = useState('');
   const [verificationToken, setVerificationToken] = useState('');
   const [loading, setLoading] = useState(false);
+  const [wechatLoading, setWechatLoading] = useState(false);
+  const [pendingWechatBindToken, setPendingWechatBindToken] = useState('');
+  const [wechatNickname, setWechatNickname] = useState('');
+  const [wechatBindPurpose, setWechatBindPurpose] = useState<'login' | 'personal_register'>('login');
   const [passwordLoginRetryAfter, setPasswordLoginRetryAfter] = useState(0);
   const [notice, noticeContext] = notification.useNotification();
 
@@ -67,6 +75,116 @@ export function LoginPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const wxCode = params.get('code')?.trim();
+    const wxState = params.get('state')?.trim();
+    if (!wxCode || !wxState) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('code');
+    url.searchParams.delete('state');
+    window.history.replaceState({}, '', url.toString());
+
+    const expectedState = window.sessionStorage.getItem('crest_wechat_oauth_state');
+    window.sessionStorage.removeItem('crest_wechat_oauth_state');
+    if (!expectedState || expectedState !== wxState) {
+      notice.error({
+        title: '微信登录状态校验失败，请在当前浏览器重新发起扫码',
+        duration: 5,
+        closable: true,
+      });
+      return;
+    }
+
+    let active = true;
+    setWechatLoading(true);
+    submitWechatCallback({ code: wxCode, state_nonce: wxState, client_type: 'web' })
+      .then((res) => {
+        if (!active) return;
+        if (res.bind_required && res.pending_bind_token) {
+          setPendingWechatBindToken(res.pending_bind_token);
+          setWechatNickname(res.nickname || '微信用户');
+          setMode('wechat_bind');
+          return;
+        }
+        if (res.token && res.user_id && res.username) {
+          if (res.invite_token) {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('invite_token', res.invite_token);
+            window.history.replaceState({}, '', nextUrl.toString());
+          }
+          refreshAuth(res as AuthResponse);
+        }
+      })
+      .catch((error) => {
+        if (active) showError(error, '微信扫码授权失败');
+      })
+      .finally(() => {
+        if (active) setWechatLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshAuth]);
+
+  async function handleStartWechatLogin() {
+    if (wechatLoading) return;
+    setWechatLoading(true);
+    try {
+      const redirectUri = typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
+      const session = await createWechatQrSession({
+        invite_token: inviteToken.trim() || undefined,
+        redirect_uri: redirectUri || undefined,
+      });
+      if (typeof window !== 'undefined' && session.state_nonce) {
+        window.sessionStorage.setItem('crest_wechat_oauth_state', session.state_nonce);
+      }
+      if (session.authorize_url && typeof window !== 'undefined') {
+        window.location.assign(session.authorize_url);
+      }
+    } catch (error) {
+      showError(error, '发起微信扫码失败');
+    } finally {
+      setWechatLoading(false);
+    }
+  }
+
+  async function prepareWechatBindPhone(): Promise<boolean> {
+    const status = await getPhoneStatus(target.trim());
+    setWechatBindPurpose(status.is_registered ? 'login' : 'personal_register');
+    return true;
+  }
+
+  async function handleBindWechatPhone(event: React.FormEvent) {
+    event.preventDefault();
+    if (loading) return;
+    if (!pendingWechatBindToken || !verificationToken) {
+      notice.warning({ title: '请先完成手机号验证码验证', duration: 5, closable: true });
+      return;
+    }
+    setLoading(true);
+    try {
+      const auth = await bindWechatContact({
+        pending_bind_token: pendingWechatBindToken,
+        verification_token: verificationToken,
+        client_type: 'web',
+      });
+      if (auth.invite_token && typeof window !== 'undefined') {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('invite_token', auth.invite_token);
+        window.history.replaceState({}, '', nextUrl.toString());
+      }
+      refreshAuth(auth);
+    } catch (error) {
+      showError(error, '微信绑定手机号失败');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (passwordLoginRetryAfter <= 0) return;
@@ -325,7 +443,16 @@ export function LoginPage() {
                     : []),
                 ]}
               />
-              <div className="mt-5 border-t border-slate-100 pt-4 text-center">
+              <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-center">
+                {capabilities.wechat_oauth_enabled && (
+                  <Button
+                    block
+                    loading={wechatLoading}
+                    onClick={() => void handleStartWechatLogin()}
+                  >
+                    微信扫码登录 / 加入工作空间
+                  </Button>
+                )}
                 <Button type="link" htmlType="button" onClick={() => switchMode('register')} className="h-auto p-0 text-xs">
                   没有账号？立即注册
                 </Button>
@@ -427,6 +554,15 @@ export function LoginPage() {
                           </span>
                         </Checkbox>
                         <Button type="primary" htmlType="submit" block loading={loading}>注册并加入租户</Button>
+                        {capabilities.wechat_oauth_enabled && (
+                          <Button
+                            block
+                            loading={wechatLoading}
+                            onClick={() => void handleStartWechatLogin()}
+                          >
+                            微信扫码直接接受此邀请
+                          </Button>
+                        )}
                       </form>
                     ),
                   },
@@ -436,6 +572,31 @@ export function LoginPage() {
                 已有账号？返回登录
               </Button>
             </div>
+          )}
+
+          {mode === 'wechat_bind' && (
+            <form onSubmit={handleBindWechatPhone} className="space-y-4">
+              <h2 className="text-base font-semibold text-slate-800">首次微信扫码 · 绑定手机号</h2>
+              <p className="text-xs leading-5 text-slate-500">
+                你好，{wechatNickname || '微信用户'}！为统一多端身份与企业成员通讯录，请先验证并绑定手机号。
+              </p>
+              <VerificationFields
+                channel="sms"
+                target={target}
+                onTargetChange={setTarget}
+                purpose={wechatBindPurpose}
+                targetLabel="手机号"
+                showChannelSelector={false}
+                beforeSend={prepareWechatBindPhone}
+                onVerified={setVerificationToken}
+              />
+              <Button type="primary" htmlType="submit" block loading={loading} disabled={!verificationToken}>
+                绑定并登录
+              </Button>
+              <Button type="link" htmlType="button" block onClick={() => switchMode('login')}>
+                返回登录
+              </Button>
+            </form>
           )}
 
           {mode === 'reset' && (

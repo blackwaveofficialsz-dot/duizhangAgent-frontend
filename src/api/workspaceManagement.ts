@@ -242,3 +242,81 @@ export async function updateMemberQuota(
   );
   await parseJsonOrThrow<unknown>(res, '更新成员限额档位失败');
 }
+
+// ── Cross-Org Grants & Audit Logs (M1 / C08) ────────────────────────────────
+
+export interface CrossOrgGrantItem {
+  id: string;
+  workspace_id: string;
+  source_tenant_id: string;
+  source_sub_org_name?: string | null;
+  target_tenant_id: string;
+  target_sub_org_name?: string | null;
+  grantee_user_id: string;
+  grantee_username?: string | null;
+  allowed_scopes: string[];
+  expires_at?: string | null;
+  created_by?: string | null;
+  revoked_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface CreateCrossOrgGrantPayload {
+  source_tenant_id: string;
+  target_tenant_id: string;
+  grantee_user_id: string;
+  allowed_scopes?: string[];
+  expires_in_days?: number | null;
+}
+
+export interface WorkspaceAuditLogItem {
+  id: string;
+  workspace_id: string;
+  tenant_id?: string | null;
+  actor_user_id: string;
+  actor_username?: string | null;
+  action: string;
+  target_tenant_id?: string | null;
+  resource_type?: string | null;
+  resource_ids: string[];
+  detail_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export async function listCrossOrgGrants(workspaceId: string): Promise<{ items: CrossOrgGrantItem[] }> {
+  const res = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cross-org-grants`);
+  return parseJsonOrThrow<{ items: CrossOrgGrantItem[] }>(res, '加载跨子组织授权列表失败');
+}
+
+export async function createCrossOrgGrant(
+  workspaceId: string,
+  payload: CreateCrossOrgGrantPayload,
+): Promise<CrossOrgGrantItem> {
+  const res = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cross-org-grants`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<CrossOrgGrantItem>(res, '创建跨子组织授权失败');
+}
+
+export async function revokeCrossOrgGrant(workspaceId: string, grantId: string): Promise<void> {
+  const res = await apiFetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/cross-org-grants/${encodeURIComponent(grantId)}`,
+    { method: 'DELETE' },
+  );
+  await parseJsonOrThrow<unknown>(res, '撤销跨子组织授权失败');
+}
+
+export async function listWorkspaceAuditLogs(
+  workspaceId: string,
+  params: { action?: string; limit?: number; offset?: number } = {},
+): Promise<{ items: WorkspaceAuditLogItem[]; total: number }> {
+  const qs = new URLSearchParams();
+  if (params.action) qs.set('action', params.action);
+  if (params.limit !== undefined) qs.set('limit', String(params.limit));
+  if (params.offset !== undefined) qs.set('offset', String(params.offset));
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/audit-logs${query}`);
+  return parseJsonOrThrow<{ items: WorkspaceAuditLogItem[]; total: number }>(res, '加载审计日志失败');
+}

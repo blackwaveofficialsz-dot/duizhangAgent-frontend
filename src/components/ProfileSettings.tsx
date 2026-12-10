@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, Input, Modal, Tag, notification } from 'antd';
+import { Button, Checkbox, Input, Modal, Switch, Tag, notification } from 'antd';
 
 import {
   getAuthCapabilities,
   getContactStatus,
+  updateAuthPreferences,
   updateContact,
   type ContactStatus,
   type Role,
@@ -25,6 +26,7 @@ export function ProfileSettings() {
     tenantId,
     token,
     hasPassword,
+    allowGlobalMemoryInOrg,
     workspaceType,
     activeWorkspaceId,
     workspaces,
@@ -40,6 +42,37 @@ export function ProfileSettings() {
   const [tenantCode, setTenantCode] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [acceptedSharingNotice, setAcceptedSharingNotice] = useState(false);
+  const [globalMemoryEnabled, setGlobalMemoryEnabled] = useState(allowGlobalMemoryInOrg);
+  const [globalMemorySaving, setGlobalMemorySaving] = useState(false);
+
+  useEffect(() => {
+    setGlobalMemoryEnabled(allowGlobalMemoryInOrg);
+  }, [allowGlobalMemoryInOrg]);
+
+  async function handleToggleGlobalMemory(checked: boolean) {
+    if (!token) return;
+    setGlobalMemorySaving(true);
+    try {
+      const updated = await updateAuthPreferences({ allow_global_memory_in_org: checked }, token);
+      setGlobalMemoryEnabled(updated.allow_global_memory_in_org);
+      useAuthStore.setState({ allowGlobalMemoryInOrg: updated.allow_global_memory_in_org });
+      notification.success({
+        title: updated.allow_global_memory_in_org
+          ? '已开启个人偏好只读复用（仅限白名单通用偏好）'
+          : '已关闭企业内个人偏好复用',
+        duration: 5,
+        closable: true,
+      });
+    } catch (error) {
+      notification.error({
+        title: error instanceof Error ? error.message : '更新记忆偏好失败',
+        duration: 5,
+        closable: true,
+      });
+    } finally {
+      setGlobalMemorySaving(false);
+    }
+  }
   const [loading, setLoading] = useState(false);
   const [tenantLoading, setTenantLoading] = useState(false);
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -266,6 +299,23 @@ export function ProfileSettings() {
         </section>}
 
         {workspaceType === 'tenant' && <PreferencesPanel />}
+
+        <section className="rounded-lg border border-slate-200 bg-white p-4 md:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-800">个人长期记忆隐私开关</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                开启后，仅将你个人空间中白名单内的通用沟通偏好只读注入企业子组织对话；企业子组织对话严禁反向写入个人全局记忆。
+              </p>
+            </div>
+            <Switch
+              aria-label="允许在企业子组织中只读复用个人偏好记忆"
+              checked={globalMemoryEnabled}
+              loading={globalMemorySaving}
+              onChange={(checked) => void handleToggleGlobalMemory(checked)}
+            />
+          </div>
+        </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-4 md:p-6">
           <h2 className="mb-2 text-base font-semibold text-slate-800">加入新工作空间</h2>

@@ -33,6 +33,7 @@ interface AuthState {
   role: Role;
   tenantId: string | null;
   hasPassword: boolean;
+  allowGlobalMemoryInOrg: boolean;
   workspaceType: WorkspaceType;
   activeWorkspaceId: string;
   workspaces: Workspace[];
@@ -96,6 +97,7 @@ function _loggedOutState(hydrating = false) {
     role: 'personal' as Role,
     tenantId: null,
     hasPassword: false,
+    allowGlobalMemoryInOrg: false,
     workspaceType: 'personal' as WorkspaceType,
     activeWorkspaceId: 'personal',
     workspaces: [],
@@ -136,6 +138,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   role: 'personal',
   tenantId: null,
   hasPassword: false,
+  allowGlobalMemoryInOrg: false,
   workspaceType: 'personal',
   activeWorkspaceId: 'personal',
   workspaces: [],
@@ -280,6 +283,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         role: account.role ?? 'personal',
         tenantId: account.tenant_id,
         hasPassword: account.has_password,
+        allowGlobalMemoryInOrg: Boolean(account.allow_global_memory_in_org),
         workspaceType: account.workspace_type,
         activeWorkspaceId: account.active_workspace_id,
         workspaces: workspaceList.items,

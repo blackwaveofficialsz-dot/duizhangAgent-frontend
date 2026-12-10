@@ -12,6 +12,7 @@ export type AppRoute =
   | 'admin'
   | 'admin-workspace'
   | 'admin-usage'
+  | 'admin-audit'
   | 'admin-users'
   | 'admin-connectors'
   | 'admin-automation';
@@ -35,7 +36,7 @@ interface UiState {
 const KNOWN_ROUTES: AppRoute[] = [
   'chat', 'tasks', 'kb', 'connectors', 'analytics',
   'profile', 'profile.settings',
-  'admin', 'admin-workspace', 'admin-usage', 'admin-users', 'admin-connectors', 'admin-automation',
+  'admin', 'admin-workspace', 'admin-usage', 'admin-audit', 'admin-users', 'admin-connectors', 'admin-automation',
 ];
 
 // 路由持久化到 URL hash，刷新后停留在当前页面（如知识库），而非跳回对话。
